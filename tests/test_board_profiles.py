@@ -63,6 +63,7 @@ class ProfileTests(unittest.TestCase):
             lambda b: b['boards'].append(deepcopy(b['boards'][0])),
             lambda b: b['boards'][0]['board'].update(build_define='MP_V1'),
             lambda b: b['boards'][0]['resources'].update(motors=True),
+            lambda b: b['boards'][4]['capabilities'].update(configuration_persistence=1),
             lambda b: b['boards'][4]['power'].update(driver_sleep=1),
             lambda b: b['boards'][4]['power'].update(board_idle=1),
             lambda b: b['boards'][4]['power'].update(sleep_pin='PB0'),

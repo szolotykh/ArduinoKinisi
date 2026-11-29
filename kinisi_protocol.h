@@ -64,6 +64,7 @@ public:
     /** Discrete hardware options, or nullptr for unknown/unsupported motors. */
     const KinisiPwmFrequencyOptions* getPwmFrequencyOptions() const;
     bool supportsPwmFrequency() const;
+    /** Ready FRAM-equipped Mini v0.4.0 (2.14+) or Nano 1.0 v0.3.1 (2.27+). */
     bool supportsConfigurationSave() const;
     /** Read the configured mecanum layout. Firmware before 2.25 always uses STANDARD. */
     bool getMecanumRollerOrientation(KinisiMecanumRollerOrientation& orientation);

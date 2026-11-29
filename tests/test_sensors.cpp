@@ -86,7 +86,8 @@ static void profiles() {
     assert(kinisiLookupBoardProfile(1, 0, 3, 1, profile));
     assert(profile.patch == 1 && profile.resources.motors == 4 && profile.resources.encoders == 4);
     assert(profile.power.driver_sleep && profile.power.board_idle);
-    assert(!kinisiLookupBoardProfile(1, 0, 3, 2, profile));
+    assert(profile.capabilities.configuration_persistence && profile.resources.gpio == 10);
+    assert(!kinisiLookupBoardProfile(1, 0, 3, 3, profile));
     assert(!kinisiLookupBoardProfile(1, 0, 4, 1, profile));
     assert(profile.model == 0 && profile.resources.motors == 0);
     assert(!kinisiLookupBoardProfile(2, 0, 4, 0, profile));
@@ -376,36 +377,80 @@ static void pwm_frequencies() {
     assert(c.lastError().failure == KinisiFailure::INVALID_ARGUMENT && Wire.transactions == before);
 }
 
+static void nano_gpio_mapping() {
+    struct Case { uint8_t minor, patch, protocol; bool allowed; };
+    const Case cases[] = {{3, 1, 26, false}, {3, 1, 27, true}, {3, 0, 26, true}, {4, 0, 26, true}};
+    for (const auto& item : cases) {
+        reset(item.minor, item.protocol, item.patch);
+        KinisiController c;
+        assert(c.begin(1000, 0));
+        std::vector<std::vector<uint8_t>> writes;
+        Wire.responder = [&](const std::vector<uint8_t>& request) {
+            writes.push_back({request[1]});
+            writes.back().insert(writes.back().end(), request.begin() + 4, request.end());
+            const uint16_t id = request[2] | uint16_t(request[3]) << 8;
+            const auto data = request[1] == KINISI_GET_GPIO_PIN_STATE ? std::vector<uint8_t>{1} : std::vector<uint8_t>{};
+            Wire.responses.push_back(frame(request[1], id, data));
+        };
+        assert(c.initialize_gpio_pin(6, 3) == item.allowed);
+        assert(c.set_gpio_pin_state(6, 1) == item.allowed);
+        assert(c.get_gpio_pin_state(6) == uint8_t(item.allowed));
+        if (!item.allowed) assert(c.lastError().failure == KinisiFailure::UNSUPPORTED_COMMAND);
+        assert(c.toggle_gpio_pin_state(6) == item.allowed);
+        if (!item.allowed) assert(c.lastError().failure == KinisiFailure::UNSUPPORTED_COMMAND);
+        assert(c.set_status_led_state(1) && c.toggle_status_led_state());
+        std::vector<std::vector<uint8_t>> expected;
+        if (item.allowed) expected = {{KINISI_INITIALIZE_GPIO_PIN, 6, 3}, {KINISI_SET_GPIO_PIN_STATE, 6, 1},
+                                      {KINISI_GET_GPIO_PIN_STATE, 6}, {KINISI_TOGGLE_GPIO_PIN_STATE, 6}};
+        expected.push_back({KINISI_SET_STATUS_LED_STATE, 1});
+        expected.push_back({KINISI_TOGGLE_STATUS_LED_STATE});
+        assert(writes == expected);
+    }
+}
+
 static void configuration_save() {
     KinisiController c;
-    for (uint8_t board = 1; board <= 5; ++board) {
-        reset(board, 14);
+    assert(!c.supportsConfigurationSave());
+    struct Case { uint8_t minor, patch, protocol; bool supported; };
+    const Case cases[] = {{1, 0, 14, false}, {2, 0, 14, false}, {3, 0, 27, false},
+        {3, 1, 26, false}, {3, 1, 27, true}, {3, 99, 27, false},
+        {4, 0, 13, false}, {4, 0, 14, true}, {4, 1, 27, false}, {99, 0, 27, false}};
+    for (const auto& item : cases) {
+        reset(item.minor, item.protocol, item.patch);
         assert(c.begin(1000, 0));
-        assert(c.supportsConfigurationSave() == (board == 4));
+        assert(c.supportsConfigurationSave() == item.supported);
+        if (item.minor == 3 && item.patch == 1) {
+            assert(c.supportsDriverSleep());
+            assert(c.supportsBoardIdle());
+            assert(!c.supportsSensor(KinisiSensor::IMU) && !c.supportsMotorCurrent() && !c.supportsBoardMounting());
+        }
         const auto before = Wire.transactions;
-        assert(c.save_configuration() == (board == 4));
-        if (board != 4) {
-            assert(c.lastError().failure == KinisiFailure::UNSUPPORTED_COMMAND);
-            assert(Wire.transactions == before);
+        if (!item.supported) {
+            assert(!c.save_configuration() && c.lastError().failure == KinisiFailure::UNSUPPORTED_COMMAND);
+            c.get_configuration_field(4, 1);
+            assert(c.lastError().failure == KinisiFailure::UNSUPPORTED_COMMAND && Wire.transactions == before);
+            continue;
         }
+        uint8_t storage_error = 0;
+        Wire.responder = [&](const std::vector<uint8_t>& r) {
+            const uint16_t id = r[2] | uint16_t(r[3]) << 8;
+            if (r[1] == KINISI_SAVE_CONFIGURATION) {
+                assert(r.size() == 4 && r[0] == 3);
+                if (storage_error) Wire.responses.push_back(frame(KINISI_ERROR, id, {r[1], storage_error}));
+                else Wire.responses.push_back(frame(r[1], id));
+            } else {
+                assert(r[1] == KINISI_GET_CONFIGURATION_FIELD && r.size() == 6 && r[0] == 5 && r[4] == 4 && r[5] == 1);
+                Wire.responses.push_back(frame(r[1], id, {0, 0, 0, 0, 0, 0, 0x90, 0x40}));
+            }
+        };
+        assert(c.save_configuration() && c.get_configuration_field(4, 1) == 1024.0);
+        for (auto code : {KinisiErrorCode::SENSOR_NOT_AVAILABLE, KinisiErrorCode::INTERNAL_ERROR}) {
+            storage_error = uint8_t(code);
+            assert(!c.save_configuration() && c.lastError().code == code);
+            assert(c.get_configuration_field(4, 1) == 1024.0);
+        }
+        assert(Wire.transactions == before + 6);
     }
-    reset(4, 13);
-    assert(c.begin(1000, 0));
-    assert(!c.supportsConfigurationSave() && !c.save_configuration());
-    reset(4, 14);
-    assert(c.begin(1000, 0));
-    Wire.responder = [](const std::vector<uint8_t>& r) {
-        const uint16_t id = r[2] | uint16_t(r[3]) << 8;
-        if (r[1] == KINISI_SAVE_CONFIGURATION) {
-            assert(r.size() == 4);
-            Wire.responses.push_back(frame(KINISI_ERROR, id, {r[1], uint8_t(KinisiErrorCode::INTERNAL_ERROR)}));
-        } else {
-            assert(r[1] == KINISI_GET_CONFIGURATION_FIELD && r.size() == 6 && r[4] == 4 && r[5] == 1);
-            Wire.responses.push_back(frame(r[1], id, {0, 0, 0, 0, 0, 0, 0x90, 0x40}));
-        }
-    };
-    assert(!c.save_configuration());
-    assert(c.get_configuration_field(4, 1) == 1024.0);
 }
 
 static void legacy_driver_sleep() {
@@ -1233,6 +1278,7 @@ static void omni_wheel_orientation() {
 }
 
 int main() {
+    nano_gpio_mapping();
     omni_wheel_orientation();
     mecanum_roller_orientation();
     board_mounting();

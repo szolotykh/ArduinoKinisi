@@ -5,12 +5,19 @@ identifies the SDK as Arduino 2.5.0, reads the controller identity, and waits fo
 READY. `boardInfo()` exposes hardware revision, protocol version and firmware Git
 build identity; `ready()` reports session readiness.
 
-The library includes protocol 2.26 commands while accepting firmware 2.1+ within
+The library includes protocol 2.27 commands while accepting firmware 2.1+ within
 protocol major 2. Major versions break existing wire interfaces and must match.
 Minor versions add compatible commands; patch versions provide compatible fixes
 and do not block connection. New commands are gated individually. Protocol
 versions are independent of SDK releases and physical board revisions; INIT
 does not translate between major versions.
+
+## Nano GPIO
+
+For Nano 1.0 (model 1, revision 0.3.1), use protocol 2.27 or later to
+initialize, read, write or toggle J101 GPIO pins. Earlier Nano firmware maps
+some logical GPIO pins to the private FRAM bus, so the SDK rejects these
+four operations before transmission. Status LED commands remain available.
 
 ## Three-wheel Omni layout over Wire
 
@@ -272,8 +279,9 @@ The default is available as `pwm_frequency.default_hz`.
 Applying a frequency stops every motor and motor/platform controller and leaves
 them stopped. It preserves duty-cycle resolution, motor direction configuration,
 and driver current-limit settings. Restart motion explicitly. The selected frequency
-survives motor initialization and reconnects. At boot, v0.4 restores an explicitly
-saved frequency when a valid setup exists. Otherwise the board uses its default.
+survives motor initialization and reconnects. At boot, Mini v0.4.0 and Nano
+1.0 restore the frequency from a valid saved setup. Otherwise the board uses
+its default.
 GET reads the board's active frequency selection without changing outputs.
 Unsupported values are rejected; they are never silently rounded.
 
@@ -296,10 +304,17 @@ still reach the board for validation. Older firmware is rejected locally before 
 
 ## Save and restore the platform setup
 
-On a ready v0.4 board with protocol 2.14 or later, `supportsConfigurationSave()`
-reports whether configuration storage is available. Initialize the platform and
+`supportsConfigurationSave()` checks the connected board after READY. Mini v0.4.0 supports
+configuration storage on protocol 2.14 and later. Nano 1.0 (model 1, board
+0.3.1) supports it on protocol 2.27 and later. Older Nano firmware and
+v0.3.0 omit configuration storage support. The exact board profile advertises this hardware feature
+in `capabilities.configuration_persistence`. Initialize the platform and
 apply the desired encoder settings, directions and PWM frequency. Calling
 `save_configuration()` returns true after the firmware acknowledges a durable write. On failure it returns false and `lastError()` gives the reason.
+
+On Nano 1.0, Save reports `SENSOR_NOT_AVAILABLE` if the board cannot reach
+the FRAM and `INTERNAL_ERROR` if a journal write or verification fails.
+Running configuration fields remain readable in either case.
 
 After restart, connect and read the running setup before sending another
 platform initialization. `get_configuration_field(field, index)` reads the

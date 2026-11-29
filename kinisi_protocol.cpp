@@ -162,9 +162,11 @@ const KinisiPwmFrequencyOptions* KinisiProtocol::getPwmFrequencyOptions() const 
     return profile_known_ && profile_.pwm_frequency.frequency_count ? &profile_.pwm_frequency : nullptr;
 }
 bool KinisiProtocol::supportsConfigurationSave() const {
-    return ready_ && profile_known_ && identity_.board_model == 1 &&
-        identity_.board_major == 0 && identity_.board_minor == 4 && identity_.board_patch == 0 &&
-        identity_.protocol_major == 2 && identity_.protocol_minor >= 14;
+    if (!ready_ || !profile_known_ || !profile_.capabilities.configuration_persistence ||
+        identity_.board_model != 1 || identity_.board_major != 0 || identity_.protocol_major != 2)
+        return false;
+    if (identity_.board_minor == 3 && identity_.board_patch == 1) return identity_.protocol_minor >= 27;
+    return identity_.board_minor == 4 && identity_.board_patch == 0 && identity_.protocol_minor >= 14;
 }
 bool KinisiProtocol::supportsDriverSleep() const {
     if (!ready_ || !profile_known_ || !profile_.power.driver_sleep ||
@@ -321,6 +323,13 @@ bool KinisiProtocol::request(uint8_t command, const uint8_t* payload, uint8_t le
     }
     uint8_t required_minor = 0;
     switch (command) {
+        case KINISI_INITIALIZE_GPIO_PIN:
+        case KINISI_SET_GPIO_PIN_STATE:
+        case KINISI_GET_GPIO_PIN_STATE:
+        case KINISI_TOGGLE_GPIO_PIN_STATE:
+            if (identity_.board_model == 1 && identity_.board_major == 0 &&
+                identity_.board_minor == 3 && identity_.board_patch == 1) required_minor = 27;
+            break;
         case KINISI_INITIALIZE_MOTOR_POSITION_CONTROLLER:
         case KINISI_RESET_MOTOR_POSITION:
         case KINISI_SET_MOTOR_POSITION:

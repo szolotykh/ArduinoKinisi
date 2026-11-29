@@ -35,7 +35,7 @@ def validate(bundle):
                (('imu_geometry',) if 'imu_geometry' in profile else ()) +
                (('capabilities',) if 'capabilities' in profile else ()), 'board profile')
         if 'capabilities' in profile:
-            optional = ('imu_tracking', 'feedback_source_selector', 'feedback_source_health', 'imu_mounting')
+            optional = ('imu_tracking', 'feedback_source_selector', 'feedback_source_health', 'imu_mounting', 'configuration_persistence')
             fields(profile['capabilities'], ('fusion_experiment',) + tuple(key for key in optional if key in profile['capabilities']), 'capabilities')
             for key, value in profile['capabilities'].items():
                 require(type(value) is bool, f'Invalid {key} capability')
@@ -116,7 +116,7 @@ def generate(bundle):
 enum class KinisiSensor : uint8_t { TEMPERATURE, IMU };
 struct KinisiBoardResources { uint8_t motors, encoders, gpio, status_leds; };
 struct KinisiPowerCapabilities { bool driver_sleep; bool board_idle; };
-struct KinisiExperimentCapabilities { bool fusion_experiment; bool imu_tracking; bool feedback_source_selector; bool feedback_source_health; bool imu_mounting; };
+struct KinisiExperimentCapabilities { bool fusion_experiment; bool imu_tracking; bool feedback_source_selector; bool feedback_source_health; bool imu_mounting; bool configuration_persistence; };
 /** Discrete nominal thresholds in milliamps; count delimits the supported values. */
 struct KinisiCurrentLimitOptions { uint8_t threshold_count; uint16_t supported_thresholds_ma[THRESHOLD_CAPACITY]; bool can_disable; };
 struct KinisiPwmFrequencyOptions { uint32_t default_hz; uint8_t frequency_count; uint32_t supported_hz[PWM_CAPACITY]; };
@@ -187,7 +187,7 @@ const KinisiBoardProfile profiles[] KINISI_PROFILE_STORAGE = {
         pwm_value = '{' + f"{pwm.get('default_hz', 0)}UL, {len(frequencies)}, {{{', '.join(str(v) + 'UL' for v in frequencies) or '0'}}}" + '}'
         power_value = '{' + ', '.join(str(board.get('power', {}).get(key, False)).lower() for key in ('driver_sleep', 'board_idle')) + '}'
         capabilities = ', '.join(str(board.get('capabilities', {}).get(key, False)).lower()
-                                 for key in ('fusion_experiment', 'imu_tracking', 'feedback_source_selector', 'feedback_source_health', 'imu_mounting'))
+                                 for key in ('fusion_experiment', 'imu_tracking', 'feedback_source_selector', 'feedback_source_health', 'imu_mounting', 'configuration_persistence'))
         geometry = board.get('imu_geometry')
         vector = geometry['underside_center_to_imu_um'] if geometry else [0, 0, 0]
         imu_geometry = '{' + str(geometry is not None).lower() + ', {' + ', '.join(map(str, vector)) + '}}'
