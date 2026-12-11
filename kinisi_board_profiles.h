@@ -5,11 +5,13 @@
 
 enum class KinisiSensor : uint8_t { TEMPERATURE, IMU };
 struct KinisiBoardResources { uint8_t motors, encoders, gpio, status_leds; };
-struct KinisiPowerCapabilities { bool driver_sleep; };
+struct KinisiPowerCapabilities { bool driver_sleep; bool board_idle; };
+struct KinisiExperimentCapabilities { bool fusion_experiment; bool imu_tracking; bool feedback_source_selector; bool feedback_source_health; bool imu_mounting; bool configuration_persistence; };
 /** Discrete nominal thresholds in milliamps; count delimits the supported values. */
 struct KinisiCurrentLimitOptions { uint8_t threshold_count; uint16_t supported_thresholds_ma[4]; bool can_disable; };
 struct KinisiPwmFrequencyOptions { uint32_t default_hz; uint8_t frequency_count; uint32_t supported_hz[5]; };
 struct KinisiMotorFeatures { uint8_t id; bool current_sense, current_limit, fault_reporting; KinisiCurrentLimitOptions current_limit_options; };
+struct KinisiImuGeometry { bool present; int32_t underside_center_to_imu_um[3]; };
 struct KinisiImuFeatures { uint8_t id; bool accelerometer, gyroscope; };
 
 /** Public hardware metadata; counts delimit valid entries in each array. */
@@ -22,6 +24,8 @@ struct KinisiBoardProfile {
     uint8_t imu_count;
     KinisiImuFeatures imu[1];
     KinisiPowerCapabilities power;
+    KinisiExperimentCapabilities capabilities;
+    KinisiImuGeometry imu_geometry;
     /** Physical presence only; also check controller.supportsSensor before reading. */
     bool hasSensor(KinisiSensor kind, uint8_t index = 0) const {
         if (kind == KinisiSensor::TEMPERATURE) {
